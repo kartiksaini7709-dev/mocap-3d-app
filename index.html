@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>3D MoCap Studio v4 - Stop Cam & Real 3D Model</title>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: #090d16; color: #f8fafc; overflow: hidden; height: 100vh; width: 100vw; }
+    #scene3d { width: 100vw; height: 100vh; display: block; touch-action: none; }
+
+    .topbar {
+      position: fixed; top: 10px; left: 10px; right: 10px; z-index: 10;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+      background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(8px);
+      padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    .title { font-size: 0.9rem; font-weight: 700; color: #38bdf8; }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .btn {
+      background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 7px 11px;
+      border-radius: 10px; font-weight: 600; font-size: 0.78rem; cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn.primary { background: #0284c7; border-color: #38bdf8; }
+    .btn.danger { background: #dc2626; border-color: #f87171; }
+    .btn.active { background: #16a34a; border-color: #4ade80; }
+    .btn.recording { background: #dc2626; border-color: #f87171; animation: pulse 1s infinite; }
+    .btn.export { background: #7c3aed; border-color: #a78bfa; }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6); }
+      50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+    }
+
+    .status {
+      position: fixed; bottom: 16px; left: 16px; z-index: 10;
+      background: rgba(15, 23, 42, 0.88); padding: 8px 12px; border-radius: 10px;
+      font-size: 0.78rem; color: #cbd5e1; border: 1px solid #334155; max-width: 58vw;
+    }
+
+    .cam-preview {
+      position: fixed; bottom: 16px; right: 16px; width: 136px; height: 102px;
+      border-radius: 12px; overflow: hidden; border: 2px solid #334155;
+      background: #020617; z-index: 10; display: flex; align-items: center; justify-content: center;
+    }
+    .cam-preview.live { border-color: #38bdf8; }
+    #webcam { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: none; }
+    #camOffLabel { font-size: 0.72rem; color: #64748b; text-align: center; padding: 6px; }
+
+    .modal-bg {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.78);
+      z-index: 50; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-bg.show { display: flex; }
+    .modal {
+      background: #0f172a; border: 1px solid #38bdf8; border-radius: 16px;
+      width: 100%; max-width: 420px; padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal h3 { color: #38bdf8; font-size: 1rem; }
+    .modal p { font-size: 0.82rem; color: #cbd5e1; }
+    .modal-actions { display: flex; flex-direction: column; gap: 8px; }
+    .modal-actions a, .modal-actions button {
+      text-align: center; text-decoration: none; padding: 10px; border-radius: 10px;
+      font-weight: 600; font-size: 0.85rem; cursor: pointer; border: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="title">🎬 3D MoCap Studio v4</div>
+    <div class="controls">
+      <button id="camToggleBtn" class="btn primary">📷 Start Camera</button>
+      <button id="recordBtn" class="btn" disabled>🔴 Record</button>
+      <button id="playBtn" class="btn" disabled>▶️ Play</button>
+      <label class="btn" style="background:#0f766e; border-color:#2dd4bf;">
+        🧍 Load .GLB
+        <input type="file" id="glbUpload" accept=".glb,.gltf" style="display:none;" />
+      </label>
+      <button id="exportBtn" class="btn export" disabled>📦 Export .GLB</button>
+    </div>
+  </div>
+
+  <canvas id="scene3d"></canvas>
+
+  <div class="status" id="statusText">Status: Ready (Start Camera dabayein ya apna .GLB model load karein)</div>
+
+  <div class="cam-preview" id="camBox">
+    <span id="camOffLabel">Camera Off</span>
+    <video id="webcam" playsinline muted></video>
+  </div>
+
+  <!-- Export Modal -->
+  <div id="exportModal" class="modal-bg">
+    <div class="modal">
+      <h3>✅ Animated 3D Model Ready (.GLB)</h3>
+      <p id="exportStats">Frames: 0 | Duration: 0.0s | Size: 0 KB</p>
+      <div class="modal-actions">
+        <a id="downloadGlbLink" class="btn primary" download="mocap-animation.glb">⬇️ Download Animated .GLB</a>
+        <button id="shareGlbBtn" class="btn active">📤 Share / Save to Tablet (.GLB)</button>
+        <button id="closeModalBtn" class="btn" style="background:#334155;">✖️ Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const statusText = document.getElementById('statusText');
+    const camToggleBtn = document.getElementById('camToggleBtn');
+    const recordBtn = document.getElementById('recordBtn');
+    const playBtn = document.getElementById('playBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const glbUpload = document.getElementById('glbUpload');
+    const videoEl = document.getElementById('webcam');
+    const camBox = document.getElementById('camBox');
+    const camOffLabel = document.getElementById('camOffLabel');
+    const canvas3d = document.getElementById('scene3d');
+
+    let isCamRunning = false;
+    let mediaStream = null;
+    let isProcessingFrame = false;
+    let isRecording = false;
+    let isPlaying = false;
+    let recordStartTime = 0;
+    let recordedFrames = [];
+    let playStartTime = 0;
+    let lastGlbBlob = null;
+
+    // 1. THREE.JS STUDIO SCENE (Realistic Lighting)
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1120);
+    scene.fog = new THREE.Fog(0x0b1120, 6, 15);
+
+    const camera3D = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera3D.position.set(0, 0.35, 3.1);
+
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+
+    // 3-Point Studio Lighting
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.9));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    keyLight.position.set(3, 5, 4);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.1);
+    rimLight.position.set(-4, 3, -3);
+    scene.add(rimLight);
+
+    const grid = new THREE.GridHelper(8, 20, 0x38bdf8, 0x1e293b);
+    grid.position.y = -1.25;
+    scene.add(grid);
+
+    // Master Root (for touch rotation)
+    const stageRoot = new THREE.Group();
+    scene.add(stageRoot);
+
+    // 2. REALISTIC DEFAULT HUMANOID MANNEQUIN
+    const mannequinGroup = new THREE.Group();
+    mannequinGroup.name = 'Realistic_Mannequin';
+    stageRoot.add(mannequinGroup);
+
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.55 });
+    const armorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.28, metalness: 0.75 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2, metalness: 0.8, emissive: 0x0284c7, emissiveIntensity: 0.3 });
+
+    const joints = [];
+    const smoothPos = [];
+    for (let i = 0; i < 33; i++) {
+      let geo, mat;
+      if (i === 0) {
+        geo = new THREE.SphereGeometry(0.15, 20, 20); // Head
+        mat = bodyMat;
+      } else if ([11, 12, 23, 24].includes(i)) {
+        geo = new THREE.SphereGeometry(0.065, 14, 14); // Shoulders & Hips
+        mat = accentMat;
+      } else if ([15, 16, 27, 28].includes(i)) {
+        geo = new THREE.SphereGeometry(0.055, 12, 12); // Hands & Feet
+        mat = armorMat;
+      } else {
+        geo = new THREE.SphereGeometry(0.045, 12, 12);
+        mat = accentMat;
+      }
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = `joint_${i}`;
+      // Hide extra face/finger dots on default mannequin for cleaner look
+      if ((i >= 1 && i <= 10) || (i >= 17 && i <= 22) || (i >= 29 && i <= 32)) {
+        mesh.visible = false;
+      }
+      mannequinGroup.add(mesh);
+      joints.push(mesh);
+      smoothPos.push(new THREE.Vector3(0, 0, 0));
+    }
+
+    // Sculpted Torso Box
+    const chestMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.22), armorMat);
+    chestMesh.name = 'torso_chest';
+    mannequinGroup.add(chestMesh);
+
+    // Tapered Limbs
+    const LIMB_PAIRS = [
+      { a: 11, b: 13, rTop: 0.055, rBot: 0.045 }, // L Upper Arm
+      { a: 13, b: 15, rTop: 0.045, rBot: 0.035 }, // L Forearm
+      { a: 12, b: 14, rTop: 0.055, rBot: 0.045 }, // R Upper Arm
+      { a: 14, b: 16, rTop: 0.045, rBot: 0.035 }, // R Forearm
+      { a: 23, b: 25, rTop: 0.075, rBot: 0.055 }, // L Thigh
+      { a: 25, b: 27, rTop: 0.055, rBot: 0.040 }, // L Shin
+      { a: 24, b: 26, rTop: 0.075, rBot: 0.055 }, // R Thigh
+      { a: 26, b: 28, rTop: 0.055, rBot: 0.040 }  // R Shin
+    ];
+
+    const limbs = LIMB_PAIRS.map((l, idx) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(l.rBot, l.rTop, 1, 14), bodyMat);
+      mesh.name = `limb_${idx}`;
+      mannequinGroup.add(mesh);
+      return mesh;
+    });
+
+    // 3. CUSTOM REAL .GLB MODEL SUPPORT
+    let customModel = null;
+    let customBones = {};
+
+    function mapCustomBones(root) {
+      customBones = {};
+      root.traverse((obj) => {
+        if (obj.isBone) {
+          const n = obj.name.toLowerCase();
+          if (n.includes('head') && !n.includes('top') && !n.includes('end')) customBones.head = obj;
+          else if (n.includes('spine') && !customBones.spine) customBones.spine = obj;
+          else if ((n.includes('leftarm') || n.includes('left_upper_arm') || n.includes('upperarm_l')) && !n.includes('fore')) customBones.leftArm = obj;
+          else if (n.includes('leftforearm') || n.includes('left_lower_arm') || n.includes('lowerarm_l')) customBones.leftForeArm = obj;
+          else if ((n.includes('rightarm') || n.includes('right_upper_arm') || n.includes('upperarm_r')) && !n.includes('fore')) customBones.rightArm = obj;
+          else if (n.includes('rightforearm') || n.includes('right_lower_arm') || n.includes('lowerarm_r')) customBones.rightForeArm = obj;
+          else if (n.includes('leftupleg') || n.includes('left_thigh') || n.includes('thigh_l')) customBones.leftUpLeg = obj;
+          else if (n.includes('rightupleg') || n.includes('right_thigh') || n.includes('thigh_r')) customBones.rightUpLeg = obj;
+        }
+      });
+    }
+
+    glbUpload.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      statusText.textContent = `⏳ Loading ${file.name}...`;
+      const url = URL.createObjectURL(file);
+      const loader = new THREE.GLTFLoader();
+
+      loader.load(url, (gltf) => {
+        if (customModel) stageRoot.remove(customModel);
+        customModel = gltf.scene;
+
+        // Auto-center and scale model to ~1.8m height
+        const box = new THREE.Box3().setFromObject(customModel);
+        const size = box.getSize(new THREE.Vector3());
+        const scale = 1.8 / Math.max(size.y, 0.1);
+        customModel.scale.setScalar(scale);
+        box.setFromObject(customModel);
+        const center = box.getCenter(new THREE.Vector3());
+        customModel.position.set(-center.x, -1.25 - box.min.y, -center.z);
+
+        stageRoot.add(customModel);
+        mannequinGroup.visible = false;
+        mapCustomBones(customModel);
+
+        const foundCount = Object.keys(customBones).length;
+        statusText.textContent = foundCount > 0
+          ? `✅ Real .GLB Loaded! (${foundCount} Rig Bones connected)`
+          : '✅ .GLB Loaded! (Is model me Rig Bones nahi mile — static preview mode)';
+      }, undefined, () => {
+        statusText.textContent = '❌ .GLB load error! Valid .glb file select karein.';
+      });
+    });
+
+    const upVec = new THREE.Vector3(0, 1, 0);
+    function applyPoseToRig(posArray) {
+      // Update default mannequin
+      for (let i = 0; i < 33; i++) joints[i].position.copy(posArray[i]);
+
+      const shoulderMid = new THREE.Vector3().addVectors(posArray[11], posArray[12]).multiplyScalar(0.5);
+      const hipMid = new THREE.Vector3().addVectors(posArray[23], posArray[24]).multiplyScalar(0.5);
+      const torsoDist = Math.max(0.2, shoulderMid.distanceTo(hipMid));
+      chestMesh.position.copy(shoulderMid).add(hipMid).multiplyScalar(0.5);
+      chestMesh.scale.set(1, torsoDist / 0.52, 1);
+      const torsoDir = new THREE.Vector3().subVectors(shoulderMid, hipMid).normalize();
+      chestMesh.quaternion.setFromUnitVectors(upVec, torsoDir);
+
+      LIMB_PAIRS.forEach((l, idx) => {
+        const pA = posArray[l.a];
+        const pB = posArray[l.b];
+        const dist = Math.max(0.01, pA.distanceTo(pB));
+        const limb = limbs[idx];
+        limb.position.copy(pA).add(pB).multiplyScalar(0.5);
+        limb.scale.set(1, dist, 1);
+        const dir = new THREE.Vector3().subVectors(pB, pA).normalize();
+        limb.quaternion.setFromUnitVectors(upVec, dir);
+      });
+
+      // Drive custom rigged .GLB bones if loaded
+      if (customModel && Object.keys(customBones).length > 0) {
+        if (customBones.leftArm) {
+          const d = new THREE.Vector3().subVectors(posArray[13], posArray[11]).normalize();
+          customBones.leftArm.rotation.z = THREE.MathUtils.clamp(-d.y * 1.4, -1.5, 1.5);
+          customBones.leftArm.rotation.x = THREE.MathUtils.clamp(d.z * 1.2, -1.2, 1.2);
+        }
+        if (customBones.rightArm) {
+          const d = new THREE.Vector3().subVectors(posArray[14], posArray[12]).normalize();
+          customBones.rightArm.rotation.z = THREE.MathUtils.clamp(d.y * 1.4, -1.5, 1.5);
+          customBones.rightArm.rotation.x = THREE.MathUtils.clamp(d.z * 1.2, -1.2, 1.2);
+        }
+        if (customBones.head) {
+          const headDir = new THREE.Vector3().subVectors(posArray[0], shoulderMid).normalize();
+          customBones.head.rotation.y = THREE.MathUtils.clamp(headDir.x * 1.5, -0.8, 0.8);
+          customBones.head.rotation.x = THREE.MathUtils.clamp(-headDir.z * 1.2, -0.6, 0.6);
+        }
+      }
+    }
+
+    // Touch Rotate
+    let isDragging = false, lastX = 0;
+    canvas3d.addEventListener('pointerdown', (e) => { isDragging = true; lastX = e.clientX; });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      stageRoot.rotation.y += (e.clientX - lastX) * 0.01;
+      lastX = e.clientX;
+    });
+
+    window.addEventListener('resize', () => {
+      camera3D.aspect = window.innerWidth / window.innerHeight;
+      camera3D.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (isPlaying && recordedFrames.length > 1) {
+        const duration = recordedFrames[recordedFrames.length - 1].time || 1;
+        const elapsed = ((performance.now() - playStartTime) / 1000) % duration;
+        let frame = recordedFrames[0];
+        for (let i = 0; i < recordedFrames.length; i++) {
+          if (recordedFrames[i].time <= elapsed) frame = recordedFrames[i];
+          else break;
+        }
+        applyPoseToRig(frame.positions);
+      }
+      renderer.render(scene, camera3D);
+    }
+    animate();
+
+    // 4. START / STOP LIVE CAMERA SESSION
+    const pose = new Pose({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+    });
+    pose.setOptions({
+      modelComplexity: 1,
+      smoothLandmarks: true,
+      minDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.6
+    });
+
+    pose.onResults((results) => {
+      if (!isCamRunning || isPlaying) return;
+      if (!results.poseWorldLandmarks) {
+        if (!isRecording) statusText.textContent = '👀 Camera ke saamne aayein...';
+        return;
+      }
+
+      const lm = results.poseWorldLandmarks;
+      for (let i = 0; i < 33; i++) {
+        const target = new THREE.Vector3(-lm[i].x * 1.55, -lm[i].y * 1.55, -lm[i].z * 1.55);
+        smoothPos[i].lerp(target, 0.35);
+      }
+      applyPoseToRig(smoothPos);
+
+      if (isRecording) {
+        const t = (performance.now() - recordStartTime) / 1000;
+        if (recordedFrames.length === 0 || t > recordedFrames[recordedFrames.length - 1].time + 0.025) {
+          recordedFrames.push({ time: t, positions: smoothPos.map(v => v.clone()) });
+          recordBtn.textContent = `⏹️ Stop (${t.toFixed(1)}s)`;
+        }
+      } else {
+        statusText.textContent = '✅ Live Tracking Active (Record ya Stop Camera karein)';
+      }
+    });
+
+    async function cameraFrameLoop() {
+      if (!isCamRunning) return;
+      if (videoEl.readyState >= 2 && !isProcessingFrame) {
+        isProcessingFrame = true;
+        try { await pose.send({ image: videoEl }); } catch (e) {}
+        isProcessingFrame = false;
+      }
+      if (isCamRunning) requestAnimationFrame(cameraFrameLoop);
+    }
+
+    async function startCameraSession() {
+      camToggleBtn.textContent = '⏳ Starting...';
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 320, height: 240, facingMode: 'user' },
+          audio: false
+        });
+        videoEl.srcObject = mediaStream;
+        await videoEl.play();
+        isCamRunning = true;
+
+        videoEl.style.display = 'block';
+        camOffLabel.style.display = 'none';
+        camBox.classList.add('live');
+
+        camToggleBtn.textContent = '⏹️ Stop Camera';
+        camToggleBtn.classList.remove('primary');
+        camToggleBtn.classList.add('danger');
+        recordBtn.disabled = false;
+        statusText.textContent = '✅ Camera Live hai!';
+        cameraFrameLoop();
+      } catch (err) {
+        statusText.textContent = '❌ Camera permission nahi mili!';
+        camToggleBtn.textContent = '📷 Start Camera';
+      }
+    }
+
+    function stopCameraSession() {
+      isCamRunning = false;
+      if (isRecording) recordBtn.click(); // Stop recording safely
+
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+      }
+      videoEl.srcObject = null;
+      videoEl.style.display = 'none';
+      camOffLabel.style.display = 'block';
+      camBox.classList.remove('live');
+
+      camToggleBtn.textContent = '📷 Start Camera';
+      camToggleBtn.classList.remove('danger');
+      camToggleBtn.classList.add('primary');
+      recordBtn.disabled = true;
+      statusText.textContent = '⏸️ Camera session band kar diya gaya hai.';
+    }
+
+    camToggleBtn.addEventListener('click', () => {
+      if (isCamRunning) stopCameraSession();
+      else startCameraSession();
+    });
+
+    // 5. RECORD, PLAY & ANIMATED .GLB EXPORT
+    recordBtn.addEventListener('click', () => {
+      if (!isRecording) {
+        isPlaying = false;
+        playBtn.textContent = '▶️ Play';
+        playBtn.classList.remove('active');
+        recordedFrames = [];
+        recordStartTime = performance.now();
+        isRecording = true;
+        recordBtn.textContent = '⏹️ Stop (0.0s)';
+        recordBtn.classList.add('recording');
+        playBtn.disabled = true;
+        exportBtn.disabled = true;
+        statusText.textContent = '🔴 Recording 3D motion...';
+      } else {
+        isRecording = false;
+        recordBtn.textContent = '🔴 Record';
+        recordBtn.classList.remove('recording');
+        if (recordedFrames.length >= 2) {
+          playBtn.disabled = false;
+          exportBtn.disabled = false;
+          statusText.textContent = `✅ ${recordedFrames.length} frames recorded. Play ya Export karein!`;
+        } else {
+          statusText.textContent = '⚠️ Kam se kam 1 second record karein.';
+        }
+      }
+    });
+
+    playBtn.addEventListener('click', () => {
+      if (recordedFrames.length < 2) return;
+      isPlaying = !isPlaying;
+      if (isPlaying) {
+        playStartTime = performance.now();
+        playBtn.textContent = '⏸️ Stop Play';
+        playBtn.classList.add('active');
+        statusText.textContent = '▶️ Recorded animation chal raha hai';
+      } else {
+        playBtn.textContent = '▶️ Play';
+        playBtn.classList.remove('active');
+        statusText.textContent = isCamRunning ? '✅ Live Tracking Active' : '⏸️ Camera band hai';
+      }
+    });
+
+    function buildAnimationClip() {
+      const times = recordedFrames.map(f => f.time);
+      const tracks = [];
+      const tempPos = new THREE.Vector3(), tempDir = new THREE.Vector3(), tempQuat = new THREE.Quaternion();
+
+      LIMB_PAIRS.forEach((l, idx) => {
+        const posVals = [], quatVals = [], scaleVals = [];
+        recordedFrames.forEach(f => {
+          const pA = f.positions[l.a], pB = f.positions[l.b];
+          const dist = Math.max(0.01, pA.distanceTo(pB));
+          tempPos.copy(pA).add(pB).multiplyScalar(0.5);
+          tempDir.subVectors(pB, pA).normalize();
+          tempQuat.setFromUnitVectors(upVec, tempDir);
+          posVals.push(tempPos.x, tempPos.y, tempPos.z);
+          quatVals.push(tempQuat.x, tempQuat.y, tempQuat.z, tempQuat.w);
+          scaleVals.push(1, dist, 1);
+        });
+        tracks.push(new THREE.VectorKeyframeTrack(`limb_${idx}.position`, times, posVals));
+        tracks.push(new THREE.QuaternionKeyframeTrack(`limb_${idx}.quaternion`, times, quatVals));
+        tracks.push(new THREE.VectorKeyframeTrack(`limb_${idx}.scale`, times, scaleVals));
+      });
+
+      const headVals = [];
+      recordedFrames.forEach(f => headVals.push(f.positions[0].x, f.positions[0].y, f.positions[0].z));
+      tracks.push(new THREE.VectorKeyframeTrack('joint_0.position', times, headVals));
+
+      return new THREE.AnimationClip('Recorded_3D_MoCap', times[times.length - 1] || 1, tracks);
+    }
+
+    const modalBg = document.getElementById('exportModal');
+    const exportStats = document.getElementById('exportStats');
+    const downloadGlbLink = document.getElementById('downloadGlbLink');
+
+    exportBtn.addEventListener('click', () => {
+      if (recordedFrames.length < 2) return;
+      applyPoseToRig(recordedFrames[0].positions);
+      const clip = buildAnimationClip();
+      const targetExportObj = customModel ? customModel : mannequinGroup;
+
+      new THREE.GLTFExporter().parse(targetExportObj, (result) => {
+        lastGlbBlob = new Blob([result], { type: 'model/gltf-binary' });
+        const sizeKB = (lastGlbBlob.size / 1024).toFixed(1);
+        const dur = recordedFrames[recordedFrames.length - 1].time.toFixed(1);
+        downloadGlbLink.href = URL.createObjectURL(lastGlbBlob);
+        exportStats.textContent = `Frames: ${recordedFrames.length} | Duration: ${dur}s | Size: ${sizeKB} KB`;
+        modalBg.classList.add('show');
+      }, { binary: true, animations: [clip] });
+    });
+
+    document.getElementById('shareGlbBtn').addEventListener('click', async () => {
+      if (!lastGlbBlob) return;
+      const file = new File([lastGlbBlob], 'mocap-animation.glb', { type: 'model/gltf-binary' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: '3D MoCap Animation (.GLB)' }); } catch (e) {}
+      } else {
+        alert('Download .GLB button use karein.');
+      }
+    });
+
+    document.getElementById('closeModalBtn').addEventListener('click', () => modalBg.classList.remove('show'));
+  </script>
+</body>
+</html>
