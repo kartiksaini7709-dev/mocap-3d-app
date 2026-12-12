@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>3D Holistic MoCap & Avatar Studio v5</title>
+  <title>3D Holistic MoCap & Avatar Studio v6</title>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
@@ -13,7 +13,6 @@
     body { background: #070b14; color: #f8fafc; overflow: hidden; height: 100vh; width: 100vw; }
     #scene3d { width: 100vw; height: 100vh; display: block; touch-action: none; }
 
-    /* Top Control Bar */
     .topbar {
       position: fixed; top: 8px; left: 8px; right: 8px; z-index: 20;
       display: flex; flex-direction: column; gap: 7px;
@@ -36,7 +35,6 @@
     .btn.avatar { background: #0f766e; border-color: #2dd4bf; color: #fff; }
     .btn.export { background: #7c3aed; border-color: #a78bfa; color: #fff; }
 
-    /* Tracking Module Pills */
     .pill {
       background: #0f172a; color: #64748b; border: 1px solid #334155;
       padding: 5px 9px; border-radius: 20px; font-size: 0.72rem; font-weight: 600; cursor: pointer;
@@ -63,7 +61,6 @@
     #webcam { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: none; }
     #camOffLabel { font-size: 0.7rem; color: #64748b; text-align: center; padding: 6px; }
 
-    /* Modals */
     .modal-bg {
       display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8);
       z-index: 50; align-items: center; justify-content: center; padding: 16px;
@@ -90,7 +87,7 @@
 
   <div class="topbar">
     <div class="row">
-      <div class="title">🎬 3D Holistic Studio v5</div>
+      <div class="title">🎬 3D Holistic Studio v6</div>
       <div class="btn-group">
         <button id="camToggleBtn" class="btn primary">📷 Start Cam</button>
         <button id="recordBtn" class="btn" disabled>🔴 Rec</button>
@@ -100,7 +97,6 @@
       </div>
     </div>
 
-    <!-- Separate Tracking Controls -->
     <div class="row">
       <div class="btn-group">
         <button id="toggleBody" class="pill on">🧍 Body: ON</button>
@@ -120,11 +116,10 @@
     <video id="webcam" playsinline muted></video>
   </div>
 
-  <!-- Add Your Avatar Modal -->
   <div id="avatarModal" class="modal-bg">
     <div class="modal">
       <h3>🎭 Add Your Custom 3D Avatar</h3>
-      <p>Apna rigged <b>.GLB</b> character load karein — uske body, palm, fingers aur face expressions live tracking se jud jayenge:</p>
+      <p>Apna rigged <b>.GLB</b> character load karein — body, palm, fingers aur face expressions live tracking se jud jayenge:</p>
       <div class="modal-actions">
         <label class="btn avatar">
           📂 Upload .GLB File from Tablet
@@ -143,13 +138,12 @@
     </div>
   </div>
 
-  <!-- Export Modal -->
   <div id="exportModal" class="modal-bg">
     <div class="modal">
       <h3>✅ Animated 3D Model Ready (.GLB)</h3>
       <p id="exportStats">Frames: 0 | Duration: 0.0s | Size: 0 KB</p>
       <div class="modal-actions">
-        <a id="downloadGlbLink" class="btn primary" download="holistic-mocap.glb">⬇️ Download Animated .GLB</a>
+        <a id="downloadGlbLink" class="btn primary" download="holistic-mocap-v6.glb">⬇️ Download Animated .GLB</a>
         <button id="shareGlbBtn" class="btn active">📤 Share / Save to Tablet (.GLB)</button>
         <button id="closeExportModalBtn" class="btn" style="background:#334155;">✖️ Close</button>
       </div>
@@ -167,7 +161,6 @@
     const camOffLabel = document.getElementById('camOffLabel');
     const canvas3d = document.getElementById('scene3d');
 
-    // Separate Tracking Flags
     let trackBody = true;
     let trackHands = true;
     let trackFace = true;
@@ -182,13 +175,13 @@
     let playStartTime = 0;
     let lastGlbBlob = null;
 
-    // 1. THREE.JS 3D STUDIO SCENE
+    // 1. THREE.JS SCENE
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x070b14);
     scene.fog = new THREE.Fog(0x070b14, 6, 15);
 
     const camera3D = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
-    camera3D.position.set(0, 0.35, 3.0);
+    camera3D.position.set(0, 0.25, 3.1);
 
     const renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -211,12 +204,34 @@
     const stageRoot = new THREE.Group();
     scene.add(stageRoot);
 
-    // 2. DEFAULT STUDIO RIG (BODY + PALM/FINGERS + FACE MESH)
+    // 2. T-POSE DEFAULT LANDMARKS (PREVENTS COLLAPSED BOX)
+    function createTPoseArray() {
+      const p = Array.from({ length: 33 }, () => new THREE.Vector3(0, 0, 0));
+      p[0].set(0, 0.72, 0.04);      // Head
+      p[11].set(-0.22, 0.44, 0);    // Left Shoulder (Screen Left)
+      p[12].set(0.22, 0.44, 0);     // Right Shoulder (Screen Right)
+      p[13].set(-0.48, 0.42, 0);    // Left Elbow
+      p[14].set(0.48, 0.42, 0);     // Right Elbow
+      p[15].set(-0.74, 0.40, 0.05); // Left Wrist
+      p[16].set(0.74, 0.40, 0.05);  // Right Wrist
+      p[23].set(-0.14, -0.06, 0);   // Left Hip
+      p[24].set(0.14, -0.06, 0);    // Right Hip
+      p[25].set(-0.15, -0.58, 0);   // Left Knee
+      p[26].set(0.15, -0.58, 0);    // Right Knee
+      p[27].set(-0.15, -1.12, 0);   // Left Ankle
+      p[28].set(0.15, -1.12, 0);    // Right Ankle
+      return p;
+    }
+
+    const DEFAULT_TPOSE = createTPoseArray();
+
+    // 3. STUDIO RIG (BODY + HANDS + FACE)
     const studioRig = new THREE.Group();
     studioRig.name = 'Holistic_Studio_Rig';
     stageRoot.add(studioRig);
 
     const bodyGroup = new THREE.Group();
+    bodyGroup.name = 'Body_Rig';
     studioRig.add(bodyGroup);
 
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.55 });
@@ -226,21 +241,23 @@
     const fingerBoneMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.4 });
     const faceDotMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     const lipDotMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+    const headBaseMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a, roughness: 0.4, metalness: 0.3, transparent: true, opacity: 0.72
+    });
 
-    // Body 33 Landmarks
     const bodyJoints = [];
-    const smoothBody = [];
+    const smoothBody = DEFAULT_TPOSE.map(v => v.clone());
+
     for (let i = 0; i < 33; i++) {
-      const geo = (i === 0) ? new THREE.SphereGeometry(0.14, 18, 18) : new THREE.SphereGeometry(0.048, 12, 12);
+      const geo = (i === 0) ? new THREE.SphereGeometry(0.145, 20, 20) : new THREE.SphereGeometry(0.048, 12, 12);
       const mesh = new THREE.Mesh(geo, i === 0 ? armorMat : jointMat);
       mesh.name = `body_joint_${i}`;
       if ((i >= 1 && i <= 10) || (i >= 17 && i <= 22) || (i >= 29 && i <= 32)) mesh.visible = false;
       bodyGroup.add(mesh);
       bodyJoints.push(mesh);
-      smoothBody.push(new THREE.Vector3(0, 0, 0));
     }
 
-    const chestMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.2), armorMat);
+    const chestMesh = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.19), armorMat);
     chestMesh.name = 'torso_chest';
     bodyGroup.add(chestMesh);
 
@@ -249,10 +266,10 @@
       { a: 13, b: 15, rTop: 0.042, rBot: 0.032 },
       { a: 12, b: 14, rTop: 0.052, rBot: 0.042 },
       { a: 14, b: 16, rTop: 0.042, rBot: 0.032 },
-      { a: 23, b: 25, rTop: 0.072, rBot: 0.052 },
-      { a: 25, b: 27, rTop: 0.052, rBot: 0.038 },
-      { a: 24, b: 26, rTop: 0.072, rBot: 0.052 },
-      { a: 26, b: 28, rTop: 0.052, rBot: 0.038 }
+      { a: 23, b: 25, rTop: 0.070, rBot: 0.050 },
+      { a: 25, b: 27, rTop: 0.050, rBot: 0.038 },
+      { a: 24, b: 26, rTop: 0.070, rBot: 0.050 },
+      { a: 26, b: 28, rTop: 0.050, rBot: 0.038 }
     ];
 
     const limbs = LIMB_PAIRS.map((l, idx) => {
@@ -262,14 +279,14 @@
       return mesh;
     });
 
-    // Palm & Finger 3D Sub-Rigs (21 joints + 20 bones per hand)
+    // Palm & Finger 3D Sub-Rigs
     const HAND_CONNECTIONS = [
-      [0,1],[1,2],[2,3],[3,4],       // Thumb
-      [0,5],[5,6],[6,7],[7,8],       // Index
-      [0,9],[9,10],[10,11],[11,12],  // Middle
-      [0,13],[13,14],[14,15],[15,16],// Ring
-      [0,17],[17,18],[18,19],[19,20],// Pinky
-      [5,9],[9,13],[13,17]           // Palm Knuckles
+      [0,1],[1,2],[2,3],[3,4],
+      [0,5],[5,6],[6,7],[7,8],
+      [0,9],[9,10],[10,11],[11,12],
+      [0,13],[13,14],[14,15],[15,16],
+      [0,17],[17,18],[18,19],[19,20],
+      [5,9],[9,13],[13,17]
     ];
 
     function createHandRig(prefix) {
@@ -280,7 +297,7 @@
 
       const joints = [];
       for (let i = 0; i < 21; i++) {
-        const r = (i === 0) ? 0.032 : (i % 4 === 0 ? 0.016 : 0.02);
+        const r = (i === 0) ? 0.034 : (i % 4 === 0 ? 0.017 : 0.021);
         const m = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 8), handJointMat);
         m.name = `${prefix}_hj_${i}`;
         group.add(m);
@@ -288,30 +305,25 @@
       }
 
       const bones = HAND_CONNECTIONS.map((_, idx) => {
-        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 1, 6), fingerBoneMat);
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 1, 6), fingerBoneMat);
         b.name = `${prefix}_hb_${idx}`;
         group.add(b);
         return b;
       });
 
-      return { group, joints, bones };
+      return { group, joints, bones, smoothWrist: new THREE.Vector3() };
     }
 
     const leftHandRig = createHandRig('Left');
     const rightHandRig = createHandRig('Right');
 
-    // Face Tracking 3D Sub-Rig (Key Facial Landmarks: Jaw, Eyes, Brows, Nose, Lips)
+    // Face Tracking 3D Sub-Rig + Solid Head Base
     const FACE_KEY_INDICES = [
-      // Jawline
       10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152,
       148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
-      // Eyebrows
       70, 63, 105, 66, 107, 336, 296, 334, 293, 300,
-      // Eyes
       33, 160, 158, 133, 153, 144, 362, 385, 387, 263, 373, 380,
-      // Nose
       1, 2, 98, 327,
-      // Lips (Outer & Inner)
       61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146,
       13, 14, 78, 308
     ];
@@ -322,14 +334,21 @@
     faceGroup.visible = false;
     studioRig.add(faceGroup);
 
-    const faceDots = FACE_KEY_INDICES.map((lmIdx) => {
+    const headBaseMesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 20), headBaseMat);
+    headBaseMesh.name = 'face_head_base';
+    headBaseMesh.scale.set(0.88, 1.15, 0.95);
+    headBaseMesh.position.set(0, 0, -0.09);
+    faceGroup.add(headBaseMesh);
+
+    const faceDots = FACE_KEY_INDICES.map((lmIdx, idx) => {
       const isLip = LIP_SET.has(lmIdx);
       const dot = new THREE.Mesh(new THREE.SphereGeometry(isLip ? 0.011 : 0.009, 6, 6), isLip ? lipDotMat : faceDotMat);
+      dot.name = `face_dot_${idx}`;
       faceGroup.add(dot);
       return { lmIdx, mesh: dot };
     });
 
-    // 3. CUSTOM AVATAR (.GLB) LOADER & FULL BONE/EXPRESSION RETARGETING
+    // 4. CUSTOM AVATAR LOADER
     let customAvatar = null;
     let avatarBones = {};
     let avatarMorphMeshes = [];
@@ -351,9 +370,6 @@
           else if (n.includes('leftforearm') || n.includes('lowerarm_l') || n.includes('left_lower_arm')) avatarBones.leftForeArm = obj;
           else if ((n.includes('rightarm') || n.includes('upperarm_r') || n.includes('right_upper_arm')) && !n.includes('fore')) avatarBones.rightArm = obj;
           else if (n.includes('rightforearm') || n.includes('lowerarm_r') || n.includes('right_lower_arm')) avatarBones.rightForeArm = obj;
-          else if (n.includes('leftupleg') || n.includes('thigh_l')) avatarBones.leftUpLeg = obj;
-          else if (n.includes('rightupleg') || n.includes('thigh_r')) avatarBones.rightUpLeg = obj;
-          // Finger bones (Mixamo / Ready Player Me naming)
           else if (n.includes('lefthandindex1')) avatarBones.lIndex1 = obj;
           else if (n.includes('lefthandmiddle1')) avatarBones.lMiddle1 = obj;
           else if (n.includes('lefthandring1')) avatarBones.lRing1 = obj;
@@ -394,7 +410,6 @@
       });
     }
 
-    // Avatar Modal Controls
     const avatarModal = document.getElementById('avatarModal');
     document.getElementById('openAvatarModalBtn').addEventListener('click', () => avatarModal.classList.add('show'));
     document.getElementById('closeAvatarModalBtn').addEventListener('click', () => avatarModal.classList.remove('show'));
@@ -416,7 +431,6 @@
       statusText.textContent = '🤖 3D Holistic Studio Rig active hai';
     });
 
-    // Separate Tracking Toggle Buttons
     function setupToggle(btnId, label, getter, setter) {
       const btn = document.getElementById(btnId);
       btn.addEventListener('click', () => {
@@ -436,7 +450,7 @@
       if (!v) faceGroup.visible = false;
     });
 
-    // 4. POSE + HANDS + FACE UPDATE ENGINE
+    // 5. UPDATE ENGINE (FIXED MIRROR, FREE 3D HANDS, HEAD BASE, HALF-BODY)
     const upVec = new THREE.Vector3(0, 1, 0);
 
     function computeFingerCurl(lm, mcp, pip, tip) {
@@ -445,19 +459,31 @@
       return THREE.MathUtils.clamp(v1.angleTo(v2) * 1.3, 0, 1.45);
     }
 
-    function updateHand3D(handRig, handLm, wristWorldPos) {
-      if (!trackHands || !handLm) {
+    function updateHand3D(handRig, handLm) {
+      if (!trackHands || !handLm || handLm.length < 21) {
         handRig.group.visible = false;
         return null;
       }
       handRig.group.visible = true;
       const w0 = handLm[0];
 
+      // Free 3D position mapped directly from camera view (mirrored X so left=left, right=right)
+      const targetWrist = new THREE.Vector3(
+        -(w0.x - 0.5) * 2.3,
+        -(w0.y - 0.5) * 1.85 + 0.15,
+        -w0.z * 1.6 + 0.35
+      );
+      handRig.smoothWrist.lerp(targetWrist, 0.45);
+
       for (let i = 0; i < 21; i++) {
-        const dx = -(handLm[i].x - w0.x) * 0.85;
-        const dy = -(handLm[i].y - w0.y) * 0.65;
-        const dz = -(handLm[i].z - w0.z) * 0.85;
-        handRig.joints[i].position.set(wristWorldPos.x + dx, wristWorldPos.y + dy, wristWorldPos.z + dz);
+        const dx = -(handLm[i].x - w0.x) * 1.15;
+        const dy = -(handLm[i].y - w0.y) * 0.95;
+        const dz = -(handLm[i].z - w0.z) * 1.65;
+        handRig.joints[i].position.set(
+          handRig.smoothWrist.x + dx,
+          handRig.smoothWrist.y + dy,
+          handRig.smoothWrist.z + dz
+        );
       }
 
       HAND_CONNECTIONS.forEach(([a, b], idx) => {
@@ -480,23 +506,14 @@
       };
     }
 
-    function updateFace3D(faceLm, headWorldPos) {
-      if (!trackFace || !faceLm) {
+    function updateFace3D(faceLm, bodyHeadPos) {
+      if (!trackFace || !faceLm || faceLm.length < 468) {
         faceGroup.visible = false;
         return null;
       }
       faceGroup.visible = true;
       const nose = faceLm[1];
 
-      faceDots.forEach(({ lmIdx, mesh }) => {
-        const p = faceLm[lmIdx];
-        const fx = -(p.x - nose.x) * 0.85;
-        const fy = -(p.y - nose.y) * 0.65;
-        const fz = -(p.z - nose.z) * 0.85;
-        mesh.position.set(headWorldPos.x + fx, headWorldPos.y + fy, headWorldPos.z + 0.08 + fz);
-      });
-
-      // Extract Face Expression Metrics (Mouth Open & Head Angles)
       const faceH = Math.max(0.01, Math.hypot(faceLm[10].x - faceLm[152].x, faceLm[10].y - faceLm[152].y));
       const faceW = Math.max(0.01, Math.hypot(faceLm[234].x - faceLm[454].x, faceLm[234].y - faceLm[454].y));
       const lipGap = Math.hypot(faceLm[13].x - faceLm[14].x, faceLm[13].y - faceLm[14].y);
@@ -507,21 +524,41 @@
       const yaw = THREE.MathUtils.clamp(-(faceLm[1].x - midX) / faceW * 2.2, -0.8, 0.8);
       const pitch = THREE.MathUtils.clamp((faceLm[1].y - midY) / faceH * 2.0, -0.6, 0.6);
 
+      if (trackBody && bodyHeadPos) {
+        faceGroup.position.set(bodyHeadPos.x, bodyHeadPos.y, bodyHeadPos.z + 0.08);
+      } else {
+        faceGroup.position.set(
+          -(nose.x - 0.5) * 2.1,
+          -(nose.y - 0.5) * 1.7 + 0.25,
+          -nose.z * 1.2 + 0.25
+        );
+      }
+
+      const normScale = 0.24 / Math.max(faceH, 0.08);
+      faceDots.forEach(({ lmIdx, mesh }) => {
+        const p = faceLm[lmIdx];
+        mesh.position.set(
+          -(p.x - nose.x) * normScale * 0.85,
+          -(p.y - nose.y) * normScale * 1.05,
+          -(p.z - nose.z) * normScale * 1.1
+        );
+      });
+
       return { mouthOpen, yaw, pitch };
     }
 
     function applyHolisticFrame(frameData) {
-      const posArray = frameData.body;
+      const posArray = frameData.body || DEFAULT_TPOSE;
       bodyGroup.visible = trackBody;
 
-      if (trackBody && posArray) {
+      if (trackBody) {
         for (let i = 0; i < 33; i++) bodyJoints[i].position.copy(posArray[i]);
 
         const shoulderMid = new THREE.Vector3().addVectors(posArray[11], posArray[12]).multiplyScalar(0.5);
         const hipMid = new THREE.Vector3().addVectors(posArray[23], posArray[24]).multiplyScalar(0.5);
-        const torsoDist = Math.max(0.2, shoulderMid.distanceTo(hipMid));
+        const torsoDist = Math.max(0.22, shoulderMid.distanceTo(hipMid));
         chestMesh.position.copy(shoulderMid).add(hipMid).multiplyScalar(0.5);
-        chestMesh.scale.set(1, torsoDist / 0.5, 1);
+        chestMesh.scale.set(1, torsoDist / 0.48, 1);
         chestMesh.quaternion.setFromUnitVectors(upVec, new THREE.Vector3().subVectors(shoulderMid, hipMid).normalize());
 
         LIMB_PAIRS.forEach((l, idx) => {
@@ -534,17 +571,13 @@
         });
       }
 
-      const lWrist = posArray ? posArray[15] : new THREE.Vector3(-0.4, 0, 0);
-      const rWrist = posArray ? posArray[16] : new THREE.Vector3(0.4, 0, 0);
-      const headPos = posArray ? posArray[0] : new THREE.Vector3(0, 0.65, 0);
+      // MediaPipe leftHandLandmarks = user's left hand = screen left when mirrored
+      const lCurls = updateHand3D(leftHandRig, frameData.leftHand);
+      const rCurls = updateHand3D(rightHandRig, frameData.rightHand);
+      const faceMetrics = updateFace3D(frameData.face, frameData.body ? posArray[0] : null);
 
-      const lCurls = updateHand3D(leftHandRig, frameData.leftHand, lWrist);
-      const rCurls = updateHand3D(rightHandRig, frameData.rightHand, rWrist);
-      const faceMetrics = updateFace3D(frameData.face, headPos);
-
-      // Drive Custom Avatar Bones & Facial Expressions
       if (customAvatar) {
-        if (trackBody && posArray) {
+        if (trackBody && frameData.body) {
           if (avatarBones.leftArm) {
             const d = new THREE.Vector3().subVectors(posArray[13], posArray[11]).normalize();
             avatarBones.leftArm.rotation.z = THREE.MathUtils.clamp(-d.y * 1.4, -1.5, 1.5);
@@ -584,7 +617,9 @@
       }
     }
 
-    // Touch Rotate & Reset
+    // Initialize clean T-Pose on boot
+    applyHolisticFrame({ body: DEFAULT_TPOSE, leftHand: null, rightHand: null, face: null });
+
     let isDragging = false, lastX = 0;
     canvas3d.addEventListener('pointerdown', (e) => { isDragging = true; lastX = e.clientX; });
     window.addEventListener('pointerup', () => { isDragging = false; });
@@ -617,7 +652,7 @@
     }
     animate();
 
-    // 5. MEDIAPIPE HOLISTIC ENGINE (BODY + HANDS + FACE)
+    // 6. MEDIAPIPE HOLISTIC (HALF-BODY + FULL-BODY + HANDS + FACE)
     const holistic = new Holistic({
       locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`
     });
@@ -626,26 +661,29 @@
       modelComplexity: 1,
       smoothLandmarks: true,
       refineFaceLandmarks: true,
-      minDetectionConfidence: 0.55,
-      minTrackingConfidence: 0.55
+      minDetectionConfidence: 0.45,
+      minTrackingConfidence: 0.45
     });
 
     holistic.onResults((results) => {
       if (!isCamRunning || isPlaying) return;
 
-      if (results.poseWorldLandmarks) {
-        const lm = results.poseWorldLandmarks;
+      const lm2d = results.poseLandmarks;
+      if (lm2d && lm2d.length >= 33) {
         for (let i = 0; i < 33; i++) {
-          const target = new THREE.Vector3(-lm[i].x * 1.55, -lm[i].y * 1.55, -lm[i].z * 1.55);
-          smoothBody[i].lerp(target, 0.35);
+          const vis = lm2d[i].visibility !== undefined ? lm2d[i].visibility : 1;
+          const target = (vis > 0.35)
+            ? new THREE.Vector3(-(lm2d[i].x - 0.5) * 2.1, -(lm2d[i].y - 0.5) * 1.85 + 0.15, -lm2d[i].z * 0.9)
+            : DEFAULT_TPOSE[i];
+          smoothBody[i].lerp(target, 0.4);
         }
       }
 
       const currentFrame = {
-        body: results.poseWorldLandmarks ? smoothBody.map(v => v.clone()) : null,
-        leftHand: results.leftHandLandmarks || null,
-        rightHand: results.rightHandLandmarks || null,
-        face: results.faceLandmarks || null
+        body: (lm2d && lm2d.length >= 33) ? smoothBody.map(v => v.clone()) : null,
+        leftHand: (results.leftHandLandmarks && results.leftHandLandmarks.length === 21) ? results.leftHandLandmarks : null,
+        rightHand: (results.rightHandLandmarks && results.rightHandLandmarks.length === 21) ? results.rightHandLandmarks : null,
+        face: (results.faceLandmarks && results.faceLandmarks.length >= 468) ? results.faceLandmarks : null
       };
 
       applyHolisticFrame(currentFrame);
@@ -658,9 +696,9 @@
         }
       } else {
         const activeParts = [
-          results.poseWorldLandmarks && trackBody ? 'Body' : null,
-          (results.leftHandLandmarks || results.rightHandLandmarks) && trackHands ? 'Hands' : null,
-          results.faceLandmarks && trackFace ? 'Face' : null
+          currentFrame.body && trackBody ? 'Body' : null,
+          (currentFrame.leftHand || currentFrame.rightHand) && trackHands ? 'Hands' : null,
+          currentFrame.face && trackFace ? 'Face' : null
         ].filter(Boolean);
         statusText.textContent = activeParts.length
           ? `✅ Live Tracking: ${activeParts.join(' + ')}`
@@ -714,11 +752,14 @@
         camToggleBtn.classList.remove('danger');
         camToggleBtn.classList.add('primary');
         recordBtn.disabled = true;
+        leftHandRig.group.visible = false;
+        rightHandRig.group.visible = false;
+        faceGroup.visible = false;
         statusText.textContent = '⏸️ Camera session band hai.';
       }
     });
 
-    // 6. RECORD, PLAY & .GLB EXPORT
+    // 7. RECORD, PLAY & FULL .GLB EXPORT (BODY + HANDS + FACE)
     recordBtn.addEventListener('click', () => {
       if (!isRecording) {
         isPlaying = false;
@@ -756,38 +797,73 @@
       }
     });
 
-    function buildAnimationClip() {
-      const validFrames = recordedFrames.filter(f => f.body);
-      if (validFrames.length < 2) return null;
-      const times = validFrames.map(f => f.time);
+    function buildFullAnimationClip() {
+      if (recordedFrames.length < 2) return null;
+      const times = recordedFrames.map(f => f.time);
       const tracks = [];
+
+      const limbPos = LIMB_PAIRS.map(() => []);
+      const limbQuat = LIMB_PAIRS.map(() => []);
+      const limbScale = LIMB_PAIRS.map(() => []);
+      const headPosVals = [];
+      const chestPosVals = [], chestQuatVals = [], chestScaleVals = [];
+      const faceGroupPosVals = [];
+      const lHandPos = Array.from({ length: 21 }, () => []);
+      const rHandPos = Array.from({ length: 21 }, () => []);
+
       const tempPos = new THREE.Vector3(), tempDir = new THREE.Vector3(), tempQuat = new THREE.Quaternion();
 
-      LIMB_PAIRS.forEach((l, idx) => {
-        const posVals = [], quatVals = [], scaleVals = [];
-        validFrames.forEach(f => {
-          const pA = f.body[l.a], pB = f.body[l.b];
-          const dist = Math.max(0.01, pA.distanceTo(pB));
-          tempPos.copy(pA).add(pB).multiplyScalar(0.5);
-          tempDir.subVectors(pB, pA).normalize();
-          tempQuat.setFromUnitVectors(upVec, tempDir);
-          posVals.push(tempPos.x, tempPos.y, tempPos.z);
-          quatVals.push(tempQuat.x, tempQuat.y, tempQuat.z, tempQuat.w);
-          scaleVals.push(1, dist, 1);
+      recordedFrames.forEach((f) => {
+        applyHolisticFrame(f);
+
+        headPosVals.push(bodyJoints[0].position.x, bodyJoints[0].position.y, bodyJoints[0].position.z);
+        chestPosVals.push(chestMesh.position.x, chestMesh.position.y, chestMesh.position.z);
+        chestQuatVals.push(chestMesh.quaternion.x, chestMesh.quaternion.y, chestMesh.quaternion.z, chestMesh.quaternion.w);
+        chestScaleVals.push(chestMesh.scale.x, chestMesh.scale.y, chestMesh.scale.z);
+
+        LIMB_PAIRS.forEach((_, idx) => {
+          const m = limbs[idx];
+          limbPos[idx].push(m.position.x, m.position.y, m.position.z);
+          limbQuat[idx].push(m.quaternion.x, m.quaternion.y, m.quaternion.z, m.quaternion.w);
+          limbScale[idx].push(m.scale.x, m.scale.y, m.scale.z);
         });
-        tracks.push(new THREE.VectorKeyframeTrack(`limb_${idx}.position`, times, posVals));
-        tracks.push(new THREE.QuaternionKeyframeTrack(`limb_${idx}.quaternion`, times, quatVals));
-        tracks.push(new THREE.VectorKeyframeTrack(`limb_${idx}.scale`, times, scaleVals));
+
+        faceGroupPosVals.push(faceGroup.position.x, faceGroup.position.y, faceGroup.position.z);
+
+        for (let i = 0; i < 21; i++) {
+          const lp = leftHandRig.joints[i].position;
+          const rp = rightHandRig.joints[i].position;
+          lHandPos[i].push(lp.x, lp.y, lp.z);
+          rHandPos[i].push(rp.x, rp.y, rp.z);
+        }
       });
 
-      return new THREE.AnimationClip('Holistic_MoCap', times[times.length - 1] || 1, tracks);
+      tracks.push(new THREE.VectorKeyframeTrack('body_joint_0.position', times, headPosVals));
+      tracks.push(new THREE.VectorKeyframeTrack('torso_chest.position', times, chestPosVals));
+      tracks.push(new THREE.QuaternionKeyframeTrack('torso_chest.quaternion', times, chestQuatVals));
+      tracks.push(new THREE.VectorKeyframeTrack('torso_chest.scale', times, chestScaleVals));
+
+      LIMB_PAIRS.forEach((_, idx) => {
+        tracks.push(new THREE.VectorKeyframeTrack(`limb_${idx}.position`, times, limbPos[idx]));
+        tracks.push(new THREE.QuaternionKeyframeTrack(`limb_${idx}.quaternion`, times, limbQuat[idx]));
+        tracks.push(new THREE.VectorKeyframeTrack(`limb_${idx}.scale`, times, limbScale[idx]));
+      });
+
+      tracks.push(new THREE.VectorKeyframeTrack('Face_Tracking_Rig.position', times, faceGroupPosVals));
+
+      for (let i = 0; i < 21; i++) {
+        tracks.push(new THREE.VectorKeyframeTrack(`Left_hj_${i}.position`, times, lHandPos[i]));
+        tracks.push(new THREE.VectorKeyframeTrack(`Right_hj_${i}.position`, times, rHandPos[i]));
+      }
+
+      return new THREE.AnimationClip('Holistic_Full_MoCap', times[times.length - 1] || 1, tracks);
     }
 
     const exportModal = document.getElementById('exportModal');
     exportBtn.addEventListener('click', () => {
       if (recordedFrames.length < 2) return;
+      const clip = buildFullAnimationClip();
       applyHolisticFrame(recordedFrames[0]);
-      const clip = buildAnimationClip();
       const targetObj = customAvatar ? customAvatar : studioRig;
       const opts = clip ? { binary: true, animations: [clip] } : { binary: true };
 
@@ -803,7 +879,7 @@
 
     document.getElementById('shareGlbBtn').addEventListener('click', async () => {
       if (!lastGlbBlob) return;
-      const file = new File([lastGlbBlob], 'holistic-mocap.glb', { type: 'model/gltf-binary' });
+      const file = new File([lastGlbBlob], 'holistic-mocap-v6.glb', { type: 'model/gltf-binary' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try { await navigator.share({ files: [file], title: '3D Holistic MoCap (.GLB)' }); } catch (e) {}
       } else {
@@ -815,3 +891,4 @@
   </script>
 </body>
 </html>
+
